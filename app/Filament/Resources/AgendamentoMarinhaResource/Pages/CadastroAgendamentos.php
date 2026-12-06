@@ -9,6 +9,7 @@ use App\Models\Prestador;
 use App\Models\SolicitacaoAgendamento;
 use App\Services\Agendamento\CadastroDoMes;
 use App\Support\AcessoAgendamento;
+use Filament\Support\Facades\FilamentView;
 use Carbon\Carbon;
 use Filament\Actions;
 use Filament\Forms;
@@ -264,7 +265,8 @@ class CadastroAgendamentos extends Page implements HasForms
             Notification::make()->title('Salvo, mas confira')->body(implode('<br>', array_map('e', $avisos)))->warning()->persistent()->send();
         }
 
-        $this->redirect(AgendamentoMarinhaResource::getUrl('mes', ['competencia' => Carbon::parse($this->competencia)->format('Y-m')]));
+        $url = AgendamentoMarinhaResource::getUrl('mes', ['competencia' => Carbon::parse($this->competencia)->format('Y-m')]);
+        $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
     }
 
     public function vagasPorAgendamento(): int

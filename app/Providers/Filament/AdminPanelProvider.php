@@ -50,6 +50,12 @@ class AdminPanelProvider extends PanelProvider
             // Menu lateral recolhível também no desktop, não só em telas pequenas.
             ->sidebarCollapsibleOnDesktop()
 
+            // Navegação sem recarregar a página inteira (wire:navigate): só o conteúdo troca.
+            ->spa()
+            // A troca de posição do menu precisa recarregar a página inteira: no modo SPA o menu do
+            // usuário fica preservado entre as telas e continuaria com o texto e o link antigos.
+            ->spaUrlExceptions(fn(): array => [route('preferencias.menu', ['posicao' => '*'])])
+
             // Posição do menu escolhida pelo usuário (lateral ou superior).
             ->topNavigation(fn(): bool => PreferenciaNavegacao::ehSuperior())
 

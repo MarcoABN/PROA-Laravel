@@ -60,7 +60,7 @@
 
                 <div class="proa-baloes">
                     @foreach ($baloesDaCapitania as $balao)
-                        <a href="{{ $balao['url'] }}" class="proa-balao" title="Abrir e preencher: {{ $balao['procurador'] }}">
+                        <a {{ \Filament\Support\generate_href_html($balao['url']) }} class="proa-balao" title="Abrir e preencher: {{ $balao['procurador'] }}">
                             <div class="proa-balao__nome">{{ $balao['procurador'] }}</div>
 
                             @foreach ($balao['slots'] as $slot)

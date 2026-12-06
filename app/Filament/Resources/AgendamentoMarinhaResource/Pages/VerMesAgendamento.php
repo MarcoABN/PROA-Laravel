@@ -11,6 +11,7 @@ use App\Services\Agendamento\CadastroDoMes;
 use App\Services\Agendamento\VisibilidadeNaExtensao;
 use App\Support\AcessoAgendamento;
 use App\Support\ExtensaoChrome;
+use Filament\Support\Facades\FilamentView;
 use Carbon\Carbon;
 use Filament\Actions;
 use Filament\Forms;
@@ -218,9 +219,12 @@ class VerMesAgendamento extends ListRecords
                     ->searchable()
                     ->required(),
             ])
-            ->action(fn(array $data) => $this->redirect(AgendamentoMarinhaResource::urlCadastro(
-                (int) $data['capitania_id'], $this->dataCompetencia(), (int) $data['prestador_id'],
-            )));
+            ->action(function (array $data): void {
+                $url = AgendamentoMarinhaResource::urlCadastro(
+                    (int) $data['capitania_id'], $this->dataCompetencia(), (int) $data['prestador_id'],
+                );
+                $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
+            });
     }
 
     /** Situação do mês na extensão, para a faixa acima dos balões (null em mês que já passou). */

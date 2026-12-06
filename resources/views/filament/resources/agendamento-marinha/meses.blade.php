@@ -63,7 +63,7 @@
 
     <div class="proa-meses">
         @foreach ($meses as $mes)
-            <a href="{{ $mes['url'] }}" @class(['proa-mes', 'proa-mes--atual' => $mes['atual']])>
+            <a {{ \Filament\Support\generate_href_html($mes['url']) }} @class(['proa-mes', 'proa-mes--atual' => $mes['atual']])>
                 <div class="proa-mes__topo">
                     <span class="proa-mes__nome">{{ $mes['nome'] }}</span>
 
