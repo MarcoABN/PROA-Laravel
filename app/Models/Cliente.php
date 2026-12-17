@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Cliente extends Authenticatable
 {
-    use HasFactory;
+    use HasFactory, \App\Models\Concerns\TemDocumentos;
 
     protected $guarded = []; // Ou seus fillables
 

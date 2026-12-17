@@ -15,6 +15,8 @@ use LogicException;
  */
 class AgendamentoMarinha extends Model
 {
+    use Concerns\TemDocumentos;
+
     protected $table = 'agendamentos_marinha';
 
     protected $guarded = [];

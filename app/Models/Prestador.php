@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Prestador extends Model
 {
-    use HasFactory, TemTokenSisap;
+    use HasFactory, TemTokenSisap, Concerns\TemDocumentos;
 
     // AVISA O LARAVEL QUE O NOME DA TABELA É EM PORTUGUÊS
     protected $table = 'prestadores';

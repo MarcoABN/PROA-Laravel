@@ -48,6 +48,10 @@ Route::middleware(['auth:web'])->prefix('admin')->group(function () {
     Route::get('/anexos/gerar/{classe}/{embarcacao}', [AnexoController::class, 'gerarGenerico'])
         ->name('anexos.gerar_generico');
 
+    // Arquivo de um documento anexado (disco privado)
+    Route::get('/documentos/{documento}/arquivo', [\App\Http\Controllers\DocumentoController::class, 'arquivo'])
+        ->name('documentos.arquivo');
+
     // Posição do menu do painel (lateral ou superior)
     Route::get('/preferencias/menu/{posicao}', [PreferenciaController::class, 'navegacao'])
         ->name('preferencias.menu');

@@ -276,6 +276,13 @@ class PrestadorResource extends Resource
         return $state;
     }
 
+    public static function getRelations(): array
+    {
+        return [
+            \App\Filament\RelationManagers\DocumentosRelationManager::class,
+        ];
+    }
+
     public static function getPages(): array
     {
         return [

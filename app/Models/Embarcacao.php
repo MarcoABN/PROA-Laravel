@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Embarcacao extends Model
 {
+    use Concerns\TemDocumentos;
+
     // Liberar mass assignment (Segurança)
     protected $guarded = [];
 
