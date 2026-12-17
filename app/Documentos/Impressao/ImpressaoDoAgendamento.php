@@ -3,8 +3,7 @@
 namespace App\Documentos\Impressao;
 
 use App\Documentos\Conferencia\ConferenciaDoAgendamento;
-use App\Documentos\Conferencia\ItemConferido;
-use App\Documentos\Conferencia\ServicoConferido;
+use App\Documentos\Conferencia\PastaDoCliente;
 use App\Models\AgendamentoMarinha;
 use App\Models\Documento;
 use Barryvdh\DomPDF\Facade\Pdf as DomPdf;
@@ -15,44 +14,111 @@ use mikehaertl\pdftk\Pdf;
 use RuntimeException;
 
 /**
- * Um PDF só com a documentação do agendamento, na ordem de entrega:
- * checklist (opcional) → comprovante de agendamento → para cada interessado, os documentos do sistema
- * na ordem do rodapé do comprovante. Fotos e itens entregues em mãos não entram.
+ * A pasta do procurador para o dia do atendimento, num PDF só:
+ * comprovante de agendamento (um por agendamento) → para cada cliente que consta no comprovante, a folha de
+ * conferência dele e os documentos do sistema na ordem do rodapé. Fotos e itens entregues em mãos não entram.
+ * Com um cliente escolhido, só a parte dele (sem o comprovante).
  */
 class ImpressaoDoAgendamento
 {
     private AgendamentoMarinha $agendamento;
 
-    /** @var Collection<int, ServicoConferido> */
-    private Collection $servicos;
+    /** @var Collection<int, PastaDoCliente> */
+    private Collection $pastas;
 
     /** @var list<string> arquivos temporários a apagar no fim */
     private array $temporarios = [];
 
-    public function __construct(AgendamentoMarinha $agendamento)
+    public function __construct(AgendamentoMarinha $agendamento, private readonly ?string $cliente = null)
     {
         $this->agendamento = ConferenciaDoAgendamento::carregar($agendamento);
-        $this->servicos = ConferenciaDoAgendamento::servicos($this->agendamento);
+        $this->pastas = ConferenciaDoAgendamento::pastas(ConferenciaDoAgendamento::servicos($this->agendamento), $cliente)
+            ->reject(fn(PastaDoCliente $pasta) => $pasta->foraDoComprovante())
+            ->values();
+    }
+
+    /** @return Collection<int, PastaDoCliente> */
+    public function pastas(): Collection
+    {
+        return $this->pastas;
     }
 
     public function nomeDoArquivo(string $prefixo = 'documentos'): string
     {
-        return $prefixo . '-agendamento-' . preg_replace('/\W+/', '-', $this->agendamento->numero ?: (string) $this->agendamento->id) . '.pdf';
+        $nome = $prefixo . '-' . preg_replace('/\W+/', '-', $this->agendamento->numero ?: 'agendamento-' . $this->agendamento->id);
+
+        if ($this->cliente !== null && ($pasta = $this->pastas->first())) {
+            $nome .= '-' . $pasta->nomeParaArquivo();
+        }
+
+        return $nome . '.pdf';
     }
 
-    /** A página de conferência: dados do agendamento e checklist por interessado. */
+    /** As folhas de conferência (uma por cliente), num PDF. */
     public function checklist(): string
     {
-        return DomPdf::loadView('pdf.checklist-agendamento', [
-            'agendamento' => $this->agendamento,
-            'servicos' => $this->servicos,
-            'comprovante' => ConferenciaDoAgendamento::comprovanteDoAgendamento($this->agendamento),
-        ])->setPaper('a4')->output();
+        if ($this->pastas->isEmpty()) {
+            throw new RuntimeException('Nenhum cliente deste agendamento consta no comprovante do SISAP.');
+        }
+
+        return $this->folhas($this->pastas);
     }
 
+    /** Níveis de densidade da folha (0 = normal, 4 = mais compacta). */
+    private const DENSIDADE_MAXIMA = 4;
+
+    /** @var array<int, int> densidade escolhida por pasta (número do cliente) */
+    private array $densidades = [];
+
+    /** @param  Collection<int, PastaDoCliente>  $pastas */
+    private function folhas(Collection $pastas): string
+    {
+        foreach ($pastas as $pasta) {
+            $this->densidades[$pasta->numero] ??= $this->densidadeQueCabe($pasta);
+        }
+
+        return $this->renderizar($pastas)->output();
+    }
+
+    /** A densidade mais confortável em que a folha do cliente cabe numa página só. */
+    private function densidadeQueCabe(PastaDoCliente $pasta): int
+    {
+        for ($d = 0; $d < self::DENSIDADE_MAXIMA; $d++) {
+            $pdf = $this->renderizar(collect([$pasta]), [$pasta->numero => $d]);
+            $pdf->render();
+
+            if ($pdf->getDomPDF()->getCanvas()->get_page_count() <= 1) {
+                return $d;
+            }
+        }
+
+        return self::DENSIDADE_MAXIMA;
+    }
+
+    /** @param  Collection<int, PastaDoCliente>  $pastas */
+    private function renderizar(Collection $pastas, ?array $densidades = null): \Barryvdh\DomPDF\PDF
+    {
+        $this->cabecalho ??= CabecalhoDosDocumentos::doAgendamento($this->agendamento);
+        $this->totalDeClientes ??= ConferenciaDoAgendamento::pastas(ConferenciaDoAgendamento::servicos($this->agendamento))
+            ->reject(fn(PastaDoCliente $p) => $p->foraDoComprovante())->count();
+
+        return DomPdf::loadView('pdf.checklist-agendamento', [
+            'agendamento' => $this->agendamento,
+            'pastas' => $pastas,
+            'densidades' => $densidades ?? $this->densidades,
+            'totalDeClientes' => $this->totalDeClientes,
+            'comprovante' => ConferenciaDoAgendamento::comprovanteDoAgendamento($this->agendamento),
+            'cabecalho' => $this->cabecalho,
+        ])->setPaper('a4');
+    }
+
+    private ?CabecalhoDosDocumentos $cabecalho = null;
+
+    private ?int $totalDeClientes = null;
+
     /**
-     * Documentos que entram na impressão, na ordem. O mesmo documento não se repete dentro de um
-     * interessado (ex.: a identidade do procurador vai uma vez por processo).
+     * Documentos do sistema que entram na impressão, na ordem: o comprovante (só na pasta completa) e,
+     * por cliente, os documentos dele.
      *
      * @return list<Documento>
      */
@@ -60,43 +126,45 @@ class ImpressaoDoAgendamento
     {
         $lista = [];
 
-        if ($comprovante = ConferenciaDoAgendamento::comprovanteDoAgendamento($this->agendamento)) {
+        if ($this->cliente === null && ($comprovante = ConferenciaDoAgendamento::comprovanteDoAgendamento($this->agendamento))) {
             $lista[] = $comprovante;
         }
 
-        foreach ($this->servicos as $conferido) {
-            $conferido->itens
-                ->filter(fn(ItemConferido $item) => $item->situacao->resolvido() && $item->imprimivel())
-                ->map(fn(ItemConferido $item) => $item->documento)
-                ->unique('id')
-                ->each(function (Documento $documento) use (&$lista) {
-                    $lista[] = $documento;
-                });
+        foreach ($this->pastas as $pasta) {
+            array_push($lista, ...$pasta->documentos());
         }
 
         return $lista;
     }
 
     /**
-     * O PDF completo.
+     * O PDF da pasta. Sem a folha de conferência, só os documentos.
      *
-     * @throws RuntimeException quando um arquivo não pode ser juntado
+     * @throws RuntimeException quando não há o que imprimir ou um arquivo não pode ser juntado
      */
     public function gerar(bool $comChecklist = true): string
     {
         try {
             $partes = [];
 
-            if ($comChecklist) {
-                $partes[] = $this->temporario($this->checklist());
+            if ($this->cliente === null && ($comprovante = ConferenciaDoAgendamento::comprovanteDoAgendamento($this->agendamento))) {
+                $partes[] = $this->comoPdf($comprovante);
             }
 
-            foreach ($this->documentos() as $documento) {
-                $partes[] = $this->comoPdf($documento);
+            foreach ($this->pastas as $pasta) {
+                if ($comChecklist) {
+                    $partes[] = $this->temporario($this->folhas(collect([$pasta])));
+                }
+
+                foreach ($pasta->documentos() as $documento) {
+                    $partes[] = $this->comoPdf($documento);
+                }
             }
 
             if ($partes === []) {
-                throw new RuntimeException('Nenhum documento do agendamento está no sistema para imprimir.');
+                throw new RuntimeException($this->pastas->isEmpty()
+                    ? 'Nenhum cliente deste agendamento consta no comprovante do SISAP.'
+                    : 'Nenhum documento deste agendamento está no sistema para imprimir.');
             }
 
             return count($partes) === 1 ? file_get_contents($partes[0]) : $this->juntar($partes);

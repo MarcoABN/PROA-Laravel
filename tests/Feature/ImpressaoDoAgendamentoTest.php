@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Documentos\Conferencia\ConferenciaDoAgendamento;
 use App\Documentos\Impressao\ImpressaoDoAgendamento;
 use App\Documentos\TipoDocumento;
 use App\Models\AgendamentoMarinha;
@@ -12,9 +13,11 @@ use App\Models\Prestador;
 use App\Models\SisapServico;
 use App\Models\SolicitacaoAgendamento;
 use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 /**
@@ -114,6 +117,104 @@ class ImpressaoDoAgendamentoTest extends TestCase
             // Empresa sem cadastro: só o que é do procurador e do serviço
             'rg-procurador.pdf', 'gru-b.pdf',
         ], $nomes);
+    }
+
+    /** Um comprovante do SISAP (PDF com texto) com os interessados informados. */
+    private function comprovanteSisap(array $interessados): string
+    {
+        $linhas = collect($interessados)->map(fn($servico, $doc) => '<p>Interessado ' . e("CLIENTE {$doc} - {$doc}") . '</p><p>Serviço(s) Solicitado(s) ' . e($servico) . '</p>')->implode('');
+
+        return \Barryvdh\DomPDF\Facade\Pdf::loadHTML('<p>MARINHA DO BRASIL</p><p>Nº</p><p>523-000001/2030</p><p>Chave</p><p>TESTE</p>'
+            . '<p>COMPROVANTE DE AGENDAMENTO ELETRÔNICO</p><p>Data e Hora do Atendimento Domingo, 20 de Janeiro de 2030</p><p>14:30hs</p>'
+            . $linhas . '<p>Prezado(a) Usuário(a), será enviada uma pesquisa.</p>')->output();
+    }
+
+    public function test_cliente_fora_do_comprovante_nao_vai_na_pasta(): void
+    {
+        Cache::flush();
+        [$a, $b] = $this->cenario();
+        $transferencia = $a->servico->descricao_sisap;
+        // Só o cliente A foi agendado no SISAP; o comprovante anexado no cenário é trocado pelo lido.
+        $this->agendamento->documentos()->delete();
+        $this->anexar($this->agendamento, TipoDocumento::ComprovanteAgendamento, 'comprovante.pdf', $this->comprovanteSisap(['529.982.247-25' => $transferencia]));
+
+        $servicos = ConferenciaDoAgendamento::servicos(ConferenciaDoAgendamento::carregar($this->agendamento->fresh()));
+        $this->assertTrue($servicos->firstWhere('servico.id', $a->id)->agendado);
+        $this->assertTrue($servicos->firstWhere('servico.id', $b->id)->foraDoComprovante());
+        $this->assertNull($servicos->firstWhere('servico.id', $a->id)->servicoDiferenteNoComprovante());
+
+        $impressao = new ImpressaoDoAgendamento($this->agendamento->fresh());
+        $this->assertSame(['52998224725'], $impressao->pastas()->pluck('documento')->all());
+        $this->assertNotContains('gru-b.pdf', collect($impressao->documentos())->pluck('nome_original')->all());
+    }
+
+    public function test_anexar_comprovante_confere_clientes_e_preenche_o_agendamento(): void
+    {
+        Cache::flush();
+        [$a, $b] = $this->cenario();
+        $this->agendamento->documentos()->delete();
+        $this->agendamento->forceFill(['numero' => null, 'chave' => null, 'data_hora' => null])->saveQuietly();
+        $user = new User();
+        $user->forceFill(['name' => 'Teste', 'email' => uniqid() . '@example.test', 'password' => bcrypt('x'), 'cpf' => 'teste-' . uniqid(), 'pode_acessar_agendamento' => true])->save();
+        $this->actingAs($user);
+
+        $arquivo = UploadedFile::fake()->createWithContent('comprovante.pdf', $this->comprovanteSisap(['529.982.247-25' => $a->servico->descricao_sisap]));
+
+        Livewire::test(\App\Filament\Resources\AgendamentoMarinhaResource\Pages\DocumentosAgendamento::class, ['agendamento' => $this->agendamento->id])
+            ->callAction('anexar', data: ['arquivo' => [$arquivo]], arguments: ['dono' => 'agendamento', 'id' => $this->agendamento->id, 'tipo' => TipoDocumento::ComprovanteAgendamento->value])
+            ->assertHasNoActionErrors()
+            ->assertNotified('Comprovante anexado: confira as diferenças')
+            ->assertSee('Não consta no comprovante do SISAP')
+            ->assertSee('Consta no comprovante');
+
+        $agendamento = $this->agendamento->fresh();
+        $this->assertSame('523-000001/2030', $agendamento->numero);
+        $this->assertSame('TESTE', $agendamento->chave);
+        $this->assertSame('2030-01-20 14:30', $agendamento->data_hora->format('Y-m-d H:i'));
+    }
+
+    public function test_le_o_comprovante_do_sisap(): void
+    {
+        $lido = \App\Documentos\Comprovante\LeitorComprovanteSisap::lerArquivo($this->comprovanteSisap([
+            '529.982.247-25' => 'TIE - TRANSFERENCIA DE PROPRIEDADE DE MOTO AQUATICA - INSCRITA NA CP/DL/AG',
+            '11.222.333/0001-81' => 'TIE (TITULO DE INSCRICAO DE EMBARCACAO) - MOTO AQUATICA - INSCRICAO',
+        ]));
+
+        $this->assertNotNull($lido);
+        $this->assertSame('523-000001/2030', $lido->numero);
+        $this->assertSame('TESTE', $lido->chave);
+        $this->assertSame('2030-01-20 14:30', $lido->dataHora->format('Y-m-d H:i'));
+        $this->assertSame(['52998224725', '11222333000181'], array_map(fn($i) => $i->documento, $lido->interessados));
+        $this->assertTrue($lido->interessado('11222333000181')->solicitou('TIE (TITULO DE INSCRICAO DE EMBARCACAO) - MOTO AQUATICA - INSCRICAO'));
+        $this->assertFalse($lido->interessado('52998224725')->solicitou('TIE (TITULO DE INSCRICAO DE EMBARCACAO) - MOTO AQUATICA - INSCRICAO'));
+        $this->assertNull(\App\Documentos\Comprovante\LeitorComprovanteSisap::lerArquivo($this->pdf('outro documento')));
+    }
+
+    public function test_imprime_um_cliente_so_sem_o_comprovante(): void
+    {
+        $this->cenario();
+
+        $impressao = new ImpressaoDoAgendamento($this->agendamento, '529.982.247-25');
+
+        $this->assertSame(['rg-procurador.pdf', 'cnh.png', 'dpem.pdf', 'gru-a.pdf'], collect($impressao->documentos())->pluck('nome_original')->all());
+        $this->assertStringContainsString('CLIENTE-A', $impressao->nomeDoArquivo());
+    }
+
+    public function test_folha_de_conferencia_tem_uma_pagina_por_cliente(): void
+    {
+        [$a] = $this->cenario();
+        // O cliente A com três serviços: a folha dele fica mais compacta, mas continua numa página.
+        foreach (['TIE - ALTERACAO DE CARACTERISTICAS, ALTERACAO DA RAZAO SOCIAL OU MUDANCA DE ENDERECO DO PROPRIETARIO - EMBARCACAO INSCRITA NAS CP/DL/AG',
+                  'TIE (TITULO DE INSCRICAO DE EMBARCACAO) - EMBARCACAO COM COMPRIMENTO IGUAL OU MENOR QUE 12 METROS - INSCRICAO'] as $n => $descricao) {
+            $outro = $a->replicate();
+            $outro->sisap_servico_id = SisapServico::where('descricao_sisap', $descricao)->value('id');
+            $outro->gru = '99900000000000009' . $n;
+            $outro->saveQuietly();
+        }
+
+        $pdf = (new ImpressaoDoAgendamento($this->agendamento))->checklist();
+
+        $this->assertSame(2, preg_match_all('/\/Type\s*\/Page[^s]/', $pdf));
     }
 
     public function test_checklist_abre_pela_rota(): void

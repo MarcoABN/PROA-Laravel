@@ -22,6 +22,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Page;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
+use Illuminate\Support\HtmlString;
 use Throwable;
 
 /**
@@ -96,18 +97,18 @@ class DocumentosAgendamento extends Page
 
         return [
             Actions\ActionGroup::make([
-                Actions\Action::make('imprimirComChecklist')
-                    ->label('Checklist + documentos')
-                    ->icon('heroicon-o-clipboard-document-check')
+                Actions\Action::make('imprimirPasta')
+                    ->label('Pasta completa')
+                    ->icon('heroicon-o-folder')
                     ->url($impressao([]), shouldOpenInNewTab: true),
+                Actions\Action::make('imprimirChecklist')
+                    ->label('Só as folhas de conferência')
+                    ->icon('heroicon-o-clipboard-document-check')
+                    ->url($impressao(['somente' => 'checklist']), shouldOpenInNewTab: true),
                 Actions\Action::make('imprimirSemChecklist')
                     ->label('Só os documentos')
                     ->icon('heroicon-o-document-duplicate')
                     ->url($impressao(['checklist' => 0]), shouldOpenInNewTab: true),
-                Actions\Action::make('imprimirChecklist')
-                    ->label('Só o checklist')
-                    ->icon('heroicon-o-list-bullet')
-                    ->url($impressao(['somente' => 'checklist']), shouldOpenInNewTab: true),
             ])
                 ->label('Imprimir')
                 ->icon('heroicon-o-printer')
@@ -149,6 +150,12 @@ class DocumentosAgendamento extends Page
                 }
 
                 $dono->documentos()->create(['tipo' => $tipo] + collect($data)->except('tipo')->all());
+
+                if ($tipo === TipoDocumento::ComprovanteAgendamento && $dono instanceof AgendamentoMarinha) {
+                    $this->conferirComprovante($dono);
+
+                    return;
+                }
 
                 Notification::make()->title('Documento anexado.')->success()->send();
             });
@@ -233,6 +240,67 @@ class DocumentosAgendamento extends Page
     }
 
     // ---- Apoio ----
+
+    /**
+     * Lê o comprovante recém-anexado: completa número, chave e data do agendamento que estiverem em branco
+     * e avisa quem ficou de fora (no PROA e não no comprovante, ou o contrário).
+     */
+    private function conferirComprovante(AgendamentoMarinha $agendamento): void
+    {
+        $agendamento = ConferenciaDoAgendamento::carregar($agendamento->fresh());
+        $lido = ConferenciaDoAgendamento::comprovanteLido($agendamento);
+
+        if (!$lido) {
+            Notification::make()
+                ->title('Comprovante anexado, mas não consegui ler o PDF.')
+                ->body('Anexe o PDF baixado do SISAP (não escaneado) para o PROA conferir os clientes agendados.')
+                ->warning()->persistent()->send();
+
+            return;
+        }
+
+        $preencher = array_filter([
+            'numero' => $agendamento->numero ? null : $lido->numero,
+            'chave' => $agendamento->chave ? null : $lido->chave,
+            'data_hora' => $agendamento->data_hora ? null : $lido->dataHora,
+        ]);
+        if ($preencher) {
+            // Direto no banco: o agendamento pode já estar marcado (não se edita pelo cadastro do mês).
+            $agendamento->forceFill($preencher)->saveQuietly();
+        }
+
+        $diferencas = collect([
+            $agendamento->numero && $lido->numero && $agendamento->numero !== $lido->numero ? "Número no PROA {$agendamento->numero}, no comprovante {$lido->numero}." : null,
+            $agendamento->data_hora && $lido->dataHora && !$agendamento->data_hora->equalTo($lido->dataHora)
+                ? 'Atendimento no PROA ' . $agendamento->data_hora->format('d/m/Y H:i') . ', no comprovante ' . $lido->dataHora->format('d/m/Y H:i') . '.' : null,
+        ]);
+
+        $servicos = ConferenciaDoAgendamento::servicos($agendamento);
+        $fora = $servicos->filter(fn($s) => $s->foraDoComprovante());
+        $diferentes = $servicos->filter(fn($s) => $s->servicoDiferenteNoComprovante() !== null);
+        $semCadastro = ConferenciaDoAgendamento::interessadosForaDoSistema($agendamento);
+
+        $avisos = $diferencas
+            ->merge($fora->map(fn($s) => 'Não agendado: ' . ($s->servico->cliente?->nome ?? $s->servico->cliente_nome) . ' (' . SolicitacaoAgendamento::formatarDocumento($s->servico->cliente_documento) . ').'))
+            ->merge($diferentes->map(fn($s) => 'Serviço diferente no comprovante: ' . ($s->servico->cliente?->nome ?? $s->servico->cliente_nome) . '.'))
+            ->merge(collect($semCadastro)->map(fn($i) => "No comprovante e não neste agendamento do PROA: {$i->nome}."))
+            ->filter();
+
+        if ($avisos->isEmpty()) {
+            Notification::make()
+                ->title('Comprovante conferido: ' . count($lido->interessados) . ' cliente(s) agendado(s), todos batem com o PROA.')
+                ->body($preencher ? 'Número, chave e data do atendimento preenchidos pelo comprovante.' : null)
+                ->success()->send();
+
+            return;
+        }
+
+        Notification::make()
+            ->title('Comprovante anexado: confira as diferenças')
+            ->body(new HtmlString($avisos->map(fn($a) => e($a))->implode('<br>')
+                . ($fora->isNotEmpty() ? '<br><strong>Quem não foi agendado fica fora da pasta de impressão.</strong>' : '')))
+            ->danger()->persistent()->send();
+    }
 
     /** O serviço, se for deste agendamento. */
     private function servico(mixed $id): ?SolicitacaoAgendamento

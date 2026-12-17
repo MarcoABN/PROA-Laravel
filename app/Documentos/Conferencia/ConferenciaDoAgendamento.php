@@ -2,6 +2,9 @@
 
 namespace App\Documentos\Conferencia;
 
+use App\Documentos\Comprovante\ComprovanteLido;
+use App\Documentos\Comprovante\InteressadoLido;
+use App\Documentos\Comprovante\LeitorComprovanteSisap;
 use App\Documentos\FormulariosNormam;
 use App\Documentos\GeradorDeFormulario;
 use App\Documentos\OrigemDocumento;
@@ -13,6 +16,8 @@ use App\Models\SolicitacaoAgendamento;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Confere a documentação de cada serviço do agendamento contra o que o sistema tem: documentos dos
@@ -46,15 +51,75 @@ class ConferenciaDoAgendamento
     public static function servicos(AgendamentoMarinha $agendamento): Collection
     {
         $data = static::dataDeReferencia($agendamento);
+        $lido = static::comprovanteLido($agendamento);
 
         return $agendamento->solicitacoes
-            ->map(fn(SolicitacaoAgendamento $servico) => new ServicoConferido(
-                $servico,
-                $servico->servico?->documentosExigidos
-                    ->map(fn(SisapServicoDocumento $exigido) => static::conferir($exigido, $servico, $agendamento, $data))
-                    ->values() ?? collect(),
-            ))
+            ->map(function (SolicitacaoAgendamento $servico) use ($agendamento, $data, $lido) {
+                $interessado = $lido?->interessado($servico->cliente_documento);
+
+                return new ServicoConferido(
+                    $servico,
+                    $servico->servico?->documentosExigidos
+                        ->map(fn(SisapServicoDocumento $exigido) => static::conferir($exigido, $servico, $agendamento, $data))
+                        ->values() ?? collect(),
+                    agendado: $lido ? $interessado !== null : null,
+                    noComprovante: $interessado,
+                );
+            })
             ->values();
+    }
+
+    /**
+     * Os serviços agrupados por cliente, na ordem do cadastro: uma pasta por cliente.
+     * Com $documento, só a pasta desse cliente.
+     *
+     * @param  Collection<int, ServicoConferido>  $servicos
+     * @return Collection<int, PastaDoCliente>
+     */
+    public static function pastas(Collection $servicos, ?string $documento = null): Collection
+    {
+        $documento = $documento !== null ? preg_replace('/\D/', '', $documento) : null;
+
+        return $servicos
+            ->groupBy(fn(ServicoConferido $s) => $s->documentoDoCliente())
+            ->values()
+            ->map(fn(Collection $doCliente, int $i) => new PastaDoCliente($i + 1, $doCliente->first()->documentoDoCliente(), $doCliente->values()))
+            ->when($documento !== null, fn(Collection $pastas) => $pastas->filter(fn(PastaDoCliente $p) => $p->documento === $documento))
+            ->values();
+    }
+
+    /**
+     * O comprovante anexado, lido (número, chave, data e interessados). Null sem comprovante ou quando o
+     * PDF não tem texto (escaneado). Guardado em cache pelo arquivo, que muda a cada novo anexo.
+     */
+    public static function comprovanteLido(AgendamentoMarinha $agendamento): ?ComprovanteLido
+    {
+        $documento = static::comprovanteDoAgendamento($agendamento);
+
+        if (!$documento || !str_ends_with(strtolower($documento->arquivo), '.pdf')) {
+            return null;
+        }
+
+        $lido = Cache::rememberForever('comprovante-sisap:v1:' . md5($documento->arquivo), function () use ($documento) {
+            $disco = Storage::disk(Documento::DISCO);
+
+            return ($disco->exists($documento->arquivo) ? LeitorComprovanteSisap::lerArquivo($disco->get($documento->arquivo)) : null) ?? false;
+        });
+
+        return $lido instanceof ComprovanteLido ? $lido : null;
+    }
+
+    /**
+     * Interessados do comprovante que não estão entre os serviços do agendamento no PROA.
+     *
+     * @return list<InteressadoLido>
+     */
+    public static function interessadosForaDoSistema(AgendamentoMarinha $agendamento): array
+    {
+        $lido = static::comprovanteLido($agendamento);
+        $noSistema = $agendamento->solicitacoes->map(fn(SolicitacaoAgendamento $s) => preg_replace('/\D/', '', (string) $s->cliente_documento))->all();
+
+        return array_values(array_filter($lido?->interessados ?? [], fn(InteressadoLido $i) => !in_array($i->documento, $noSistema, true)));
     }
 
     public static function conferir(SisapServicoDocumento $exigido, SolicitacaoAgendamento $servico, AgendamentoMarinha $agendamento, CarbonInterface $data): ItemConferido

@@ -8,6 +8,11 @@
     $agendamento = $this->agendamento;
     $servicos = $this->servicos;
     $comprovante = ConferenciaDoAgendamento::comprovanteDoAgendamento($agendamento);
+    $lido = ConferenciaDoAgendamento::comprovanteLido($agendamento);
+    $pastas = ConferenciaDoAgendamento::pastas($servicos);
+    $semCadastro = ConferenciaDoAgendamento::interessadosForaDoSistema($agendamento);
+    $foraDoComprovante = $pastas->filter->foraDoComprovante()->count();
+    $impressao = fn(array $query) => route('agendamentos.impressao', ['agendamento' => $agendamento->id] + $query);
 @endphp
 
 {{--
@@ -45,6 +50,19 @@
             background: rgb(var(--gray-100)); color: rgb(var(--gray-600)); vertical-align: middle; }
         .dark .proa-doc-tag { background: rgb(255 255 255 / .08); color: rgb(var(--gray-300)); }
         .proa-doc-aviso { padding: .75rem 1rem; font-size: .85rem; color: rgb(var(--warning-700)); }
+        .proa-doc-servico--fora { border-color: rgb(var(--danger-300)); }
+        .proa-doc-servico--fora .proa-doc-lista { opacity: .55; }
+        .proa-doc-faixa { padding: .55rem 1rem; font-size: .8rem; border-bottom: 1px solid rgb(229 231 235); }
+        .dark .proa-doc-faixa { border-color: rgb(255 255 255 / .1); }
+        .proa-doc-faixa--danger { background: rgb(var(--danger-50)); color: rgb(var(--danger-700)); }
+        .proa-doc-faixa--warning { background: rgb(var(--warning-50)); color: rgb(var(--warning-700)); }
+        .dark .proa-doc-faixa--danger, .dark .proa-doc-faixa--warning { background: rgb(255 255 255 / .04); }
+        .proa-doc-subservico { padding: .6rem 1rem .4rem; border-top: 1px solid rgb(229 231 235); background: rgb(var(--gray-50)); }
+        .dark .proa-doc-subservico { background: rgb(255 255 255 / .03); border-color: rgb(255 255 255 / .1); }
+        .proa-doc-subservico .proa-doc-nome { font-size: .85rem; }
+        .proa-doc-numero { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border-radius: 999px;
+            background: rgb(var(--primary-600)); color: #fff; font-size: .75rem; font-weight: 600; margin-right: .4rem; }
+        .proa-doc-lista-avisos { margin: .4rem 0 0 1.1rem; list-style: disc; font-size: .8rem; }
     </style>
 
     <div class="flex flex-col gap-y-6">
@@ -63,6 +81,26 @@
                             <span class="proa-doc-cor-danger">✗ Ainda não anexado (baixe o PDF no SISAP)</span>
                         @endif
                     </div>
+                    <div class="proa-doc-sub">
+                        @if ($lido)
+                            @if ($foraDoComprovante === 0 && !$semCadastro)
+                                <span class="proa-doc-cor-success">✓ Os {{ count($lido->interessados) }} cliente(s) do comprovante batem com o PROA</span>
+                            @else
+                                <span class="proa-doc-cor-danger">Comprovante com {{ count($lido->interessados) }} cliente(s); confira as diferenças abaixo</span>
+                            @endif
+                        @elseif ($comprovante)
+                            <span class="proa-doc-cor-warning">Não consegui ler o PDF (escaneado?): os clientes agendados não foram conferidos</span>
+                        @else
+                            <span>Ao anexar, o PROA confere quais clientes o SISAP de fato agendou.</span>
+                        @endif
+                    </div>
+                    @if ($semCadastro)
+                        <ul class="proa-doc-lista-avisos proa-doc-cor-danger">
+                            @foreach ($semCadastro as $interessado)
+                                <li>No comprovante e não neste agendamento do PROA: {{ $interessado->nome }} · {{ SolicitacaoAgendamento::formatarDocumento($interessado->documento) }}</li>
+                            @endforeach
+                        </ul>
+                    @endif
                 </div>
                 <div class="proa-doc-acoes">
                     @if ($comprovante)
@@ -73,56 +111,93 @@
             </div>
         </div>
 
-        @forelse ($servicos as $conferido)
+        @forelse ($pastas as $pasta)
             @php
-                $servico = $conferido->servico;
-                $obrigatorios = $conferido->obrigatorios()->count();
-                $resolvidos = $conferido->resolvidos();
-                $pendentes = $conferido->pendentes();
+                $cliente = $pasta->cliente();
+                $pendentesCliente = $pasta->pendentes();
             @endphp
 
-            <div class="proa-doc-servico">
+            <div @class(['proa-doc-servico', 'proa-doc-servico--fora' => $pasta->foraDoComprovante()])>
                 <div class="proa-doc-cabecalho">
                     <div>
                         <div class="proa-doc-nome">
-                            {{ $servico->cliente?->nome ?? $servico->cliente_nome ?? 'Interessado' }}
-                            <span style="font-weight: 400; color: rgb(var(--gray-500))">· {{ SolicitacaoAgendamento::formatarDocumento($servico->cliente_documento) }}</span>
+                            <span class="proa-doc-numero">{{ $pasta->numero }}</span>{{ $pasta->nome() }}
+                            <span style="font-weight: 400; color: rgb(var(--gray-500))">· {{ $pasta->documentoFormatado() }}</span>
                         </div>
                         <div class="proa-doc-sub">
-                            <span>{{ $servico->servico?->sigla ?? 'Serviço' }}</span>
-                            <span>GRU {{ $servico->gru }}</span>
-                        </div>
-                        <div class="proa-doc-sub">
-                            @if (!$servico->cliente)
+                            @if (!$cliente)
                                 <span class="proa-doc-cor-danger">Cliente sem cadastro no PROA</span>
                                 <x-filament::link :href="\App\Filament\Resources\ClienteResource::getUrl('create')" target="_blank" size="sm" icon="heroicon-m-user-plus">Cadastrar cliente</x-filament::link>
                             @else
-                                <x-filament::link :href="Tela::urlCadastro($servico->cliente)" target="_blank" size="sm" icon="heroicon-m-user">Cadastro do cliente</x-filament::link>
-
-                                @if ($servico->embarcacao)
-                                    <span>Embarcação: {{ $servico->embarcacao->nome_embarcacao ?: 'sem nome' }}{{ $servico->embarcacao->num_inscricao ? ' · ' . $servico->embarcacao->num_inscricao : '' }}</span>
-                                    <x-filament::link :href="Tela::urlCadastro($servico->embarcacao)" target="_blank" size="sm" icon="heroicon-m-arrow-top-right-on-square">Abrir</x-filament::link>
-                                    {{ ($this->vincularEmbarcacaoAction)(['servico' => $servico->id, 'trocar' => true]) }}
-                                @elseif ($servico->cliente->embarcacoes->isNotEmpty())
-                                    <span class="proa-doc-cor-warning">Embarcação não vinculada</span>
-                                    {{ ($this->vincularEmbarcacaoAction)(['servico' => $servico->id]) }}
-                                @else
-                                    <span class="proa-doc-cor-warning">Cliente sem embarcação cadastrada</span>
-                                    <x-filament::link :href="\App\Filament\Resources\EmbarcacaoResource::getUrl('create')" target="_blank" size="sm" icon="heroicon-m-plus">Cadastrar embarcação</x-filament::link>
-                                @endif
+                                <x-filament::link :href="Tela::urlCadastro($cliente)" target="_blank" size="sm" icon="heroicon-m-user">Cadastro do cliente</x-filament::link>
+                            @endif
+                            @if ($lido && !$pasta->foraDoComprovante())
+                                <span class="proa-doc-cor-success">✓ Consta no comprovante</span>
                             @endif
                         </div>
                     </div>
 
-                    @unless ($conferido->semListaDeDocumentos())
-                        <div class="proa-doc-placar">
-                            <x-filament::badge :color="$pendentes ? 'danger' : 'success'">{{ $resolvidos }}/{{ $obrigatorios }} obrigatórios no sistema</x-filament::badge>
-                            @if ($pendentes)
-                                <span class="proa-doc-detalhe">{{ $pendentes }} pendente(s)</span>
+                    <div class="proa-doc-placar">
+                        @if ($pasta->obrigatorios())
+                            <x-filament::badge :color="$pendentesCliente ? 'danger' : 'success'">{{ $pasta->resolvidos() }}/{{ $pasta->obrigatorios() }} obrigatórios no sistema</x-filament::badge>
+                        @endif
+                        @unless ($pasta->foraDoComprovante())
+                            <div class="proa-doc-acoes">
+                                <x-filament::link :href="$impressao(['cliente' => $pasta->documento])" target="_blank" size="sm" icon="heroicon-m-printer">Imprimir cliente</x-filament::link>
+                                <x-filament::link :href="$impressao(['cliente' => $pasta->documento, 'somente' => 'checklist'])" target="_blank" size="sm" color="gray" icon="heroicon-m-clipboard-document-check">Folha de conferência</x-filament::link>
+                            </div>
+                        @endunless
+                    </div>
+                </div>
+
+                @if ($pasta->foraDoComprovante())
+                    <div class="proa-doc-faixa proa-doc-faixa--danger">
+                        <strong>Não consta no comprovante do SISAP:</strong> o agendamento deste cliente não foi feito. Ele fica fora da pasta de impressão; agende de novo no SISAP.
+                    </div>
+                @endif
+
+                @foreach ($pasta->servicos as $conferido)
+                    @php
+                        $servico = $conferido->servico;
+                        $obrigatorios = $conferido->obrigatorios()->count();
+                        $resolvidos = $conferido->resolvidos();
+                        $pendentes = $conferido->pendentes();
+                    @endphp
+
+                    <div class="proa-doc-subservico">
+                        <div class="proa-doc-cabecalho" style="padding: 0 0 .35rem; border-bottom: 0">
+                    <div>
+                                        <div class="proa-doc-nome">{{ $servico->servico?->sigla ?? 'Serviço' }}</div>
+                                        <div class="proa-doc-sub">
+                                            <span>GRU {{ $servico->gru }}</span>
+                                            @if ($diferente = $conferido->servicoDiferenteNoComprovante())
+                                                <span class="proa-doc-cor-warning">No comprovante: {{ $diferente }}</span>
+                                            @endif
+                                        </div>
+                                        <div class="proa-doc-sub">
+                                            @if (!$servico->cliente)
+                                                <span>Cadastre o cliente para conferir os documentos da embarcação</span>
+                                            @else
+                                                @if ($servico->embarcacao)
+                                                    <span>Embarcação: {{ $servico->embarcacao->nome_embarcacao ?: 'sem nome' }}{{ $servico->embarcacao->num_inscricao ? ' · ' . $servico->embarcacao->num_inscricao : '' }}</span>
+                                                    <x-filament::link :href="Tela::urlCadastro($servico->embarcacao)" target="_blank" size="sm" icon="heroicon-m-arrow-top-right-on-square">Abrir</x-filament::link>
+                                                    {{ ($this->vincularEmbarcacaoAction)(['servico' => $servico->id, 'trocar' => true]) }}
+                                                @elseif ($servico->cliente->embarcacoes->isNotEmpty())
+                                                    <span class="proa-doc-cor-warning">Embarcação não vinculada</span>
+                                                    {{ ($this->vincularEmbarcacaoAction)(['servico' => $servico->id]) }}
+                                                @else
+                                                    <span class="proa-doc-cor-warning">Cliente sem embarcação cadastrada</span>
+                                                    <x-filament::link :href="\App\Filament\Resources\EmbarcacaoResource::getUrl('create')" target="_blank" size="sm" icon="heroicon-m-plus">Cadastrar embarcação</x-filament::link>
+                                                @endif
+                                            @endif
+                                        </div>
+                                    </div>
+
+                            @if ($pasta->servicos->count() > 1 && !$conferido->semListaDeDocumentos())
+                                <x-filament::badge size="sm" :color="$pendentes ? 'danger' : 'success'">{{ $resolvidos }}/{{ $obrigatorios }}</x-filament::badge>
                             @endif
                         </div>
-                    @endunless
-                </div>
+                    </div>
 
                 @if ($conferido->semListaDeDocumentos())
                     <div class="proa-doc-aviso">
@@ -175,10 +250,11 @@
                         @endforeach
                     </table>
                 @endif
+                @endforeach
             </div>
         @empty
             <x-filament::section>
-                <p class="text-sm text-gray-500 dark:text-gray-400">Nenhum serviço neste agendamento.</p>
+                <p class="text-sm text-gray-500 dark:text-gray-400">Nenhum cliente neste agendamento.</p>
             </x-filament::section>
         @endforelse
     </div>
