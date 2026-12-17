@@ -1,10 +1,10 @@
 @auth
     {{-- A chave é versionada: ao publicar novidades, basta alterá-la para que o
          aviso reapareça mesmo para quem já está com a sessão aberta. --}}
-    @if (!session()->has('aviso_sistema_lido_2026_08'))
+    @if (!session()->has('aviso_sistema_lido_2026_12'))
 
         @php
-            session()->put('aviso_sistema_lido_2026_08', true);
+            session()->put('aviso_sistema_lido_2026_12', true);
         @endphp
 
         {{--
@@ -192,7 +192,76 @@
 
                     {{-- Corpo --}}
                     <div id="aviso-desc" class="proa-aviso__body">
-                        <p class="proa-aviso__label">Nesta atualização</p>
+                        @if (\App\Support\AcessoAgendamento::permitido())
+                            <p class="proa-aviso__label">Agendamentos Marinha</p>
+
+                            <ul class="proa-aviso__list">
+                            <li class="proa-aviso__item">
+                                <span class="proa-aviso__check">
+                                    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke-width="3" stroke="currentColor" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
+                                    </svg>
+                                </span>
+                                <span>
+                                    <strong>Agendamento automático no SISAP.</strong> Cadastre no mês os clientes de cada procurador e capitania (CPF/CNPJ, GRU e serviço) e a extensão do navegador marca os agendamentos no SISAP, inclusive com o certificado digital da empresa. O CAPTCHA continua com você.
+                                </span>
+                            </li>
+                            <li class="proa-aviso__item">
+                                <span class="proa-aviso__check">
+                                    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke-width="3" stroke="currentColor" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
+                                    </svg>
+                                </span>
+                                <span>
+                                    <strong>Mês organizado em calendário</strong>, com data sugerida e período preferido, busca do horário mais próximo, último horário do dia e descarte automático do que não foi marcado. Novos serviços: <strong>CHA Amador</strong>, <strong>CIR</strong> e <strong>inscrição de embarcação maior que 12 m</strong>.
+                                </span>
+                            </li>
+                            <li class="proa-aviso__item">
+                                <span class="proa-aviso__check">
+                                    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke-width="3" stroke="currentColor" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
+                                    </svg>
+                                </span>
+                                <span>
+                                    <strong>Avisos no cadastro do mês:</strong> GRU de outro mês, cliente em mais de um agendamento, e agendamento já marcado no SISAP não pode ser excluído.
+                                </span>
+                            </li>
+                            <li class="proa-aviso__item">
+                                <span class="proa-aviso__check">
+                                    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke-width="3" stroke="currentColor" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
+                                    </svg>
+                                </span>
+                                <span>
+                                    <strong>Documentação do agendamento.</strong> Pelo botão <strong>Documentos do 1º / 2º</strong>, o PROA confere, cliente a cliente, o que o rodapé do comprovante exige: o que já está nos cadastros, o que está vencido e o que falta. Os formulários da NORMAM (requerimento, BSADE, declaração de residência…) são gerados ali mesmo.
+                                </span>
+                            </li>
+                            <li class="proa-aviso__item">
+                                <span class="proa-aviso__check">
+                                    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke-width="3" stroke="currentColor" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
+                                    </svg>
+                                </span>
+                                <span>
+                                    <strong>Comprovante conferido.</strong> Ao anexar o comprovante baixado do SISAP, o PROA preenche número, chave e data e avisa se algum cliente <strong>não foi agendado</strong>: ele fica de fora da pasta.
+                                </span>
+                            </li>
+                            <li class="proa-aviso__item">
+                                <span class="proa-aviso__check">
+                                    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke-width="3" stroke="currentColor" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
+                                    </svg>
+                                </span>
+                                <span>
+                                    <strong>Pasta pronta para imprimir:</strong> comprovante e, para cada cliente, uma <strong>folha de conferência</strong> (com X no que já está no sistema) seguida dos documentos dele. Também dá para imprimir só um cliente.
+                                </span>
+                            </li>
+                            </ul>
+
+                            <p class="proa-aviso__label" style="margin-top: 1.5rem;">Em todo o sistema</p>
+                        @else
+                            <p class="proa-aviso__label">Nesta atualização</p>
+                        @endif
 
                         <ul class="proa-aviso__list">
                             <li class="proa-aviso__item">
@@ -202,12 +271,9 @@
                                     </svg>
                                 </span>
                                 <span>
-                                    <strong>Instrutores / Procuradores</strong> agora aceitam <strong>CNPJ além de CPF</strong>,
-                                    permitindo cadastrar empresas como procuradoras. Os campos exclusivos de pessoa física
-                                    são ocultados automaticamente, e a procuração passa a usar a redação correta para pessoa jurídica.
+                                    <strong>Aba Documentos</strong> nos cadastros de <strong>Clientes</strong>, <strong>Embarcações</strong> e <strong>Procuradores</strong>: CNH, RG, contrato social, prova de propriedade, DPEM e outros ficam guardados uma vez e servem a todos os agendamentos, com aviso de vencimento. Comprovante de residência pede a data de emissão (vale 120 dias).
                                 </span>
                             </li>
-
                             <li class="proa-aviso__item">
                                 <span class="proa-aviso__check">
                                     <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke-width="3" stroke="currentColor" aria-hidden="true">
@@ -215,11 +281,9 @@
                                     </svg>
                                 </span>
                                 <span>
-                                    <strong>Propostas de Serviço</strong> não apresentam mais erro quando o desconto fica
-                                    em branco — o campo vazio passa a ser considerado <strong>zero</strong>.
+                                    <strong>Anexos 2K e 2D</strong> com o campo valor da venda e novo modelo do <strong>Pedido de Informação</strong>.
                                 </span>
                             </li>
-
                             <li class="proa-aviso__item">
                                 <span class="proa-aviso__check">
                                     <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke-width="3" stroke="currentColor" aria-hidden="true">
@@ -227,9 +291,7 @@
                                     </svg>
                                 </span>
                                 <span>
-                                    <strong>Central de Anexos</strong> ganhou o documento <strong>Pedido de Informação</strong>,
-                                    em Documentos Administrativos. O número do protocolo é informado na hora da emissão
-                                    e a data é preenchida automaticamente.
+                                    <strong>Navegação mais rápida</strong> entre as telas do painel, sem recarregar a página inteira.
                                 </span>
                             </li>
                         </ul>

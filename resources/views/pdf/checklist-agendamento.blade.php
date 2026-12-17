@@ -80,6 +80,8 @@
         .situacao { width: 38mm; font-size: 6.9pt; color: #4b5563; }
         .tag { font-size: 6.4pt; color: #64748b; border: .5pt solid #94a3b8; border-radius: 1mm; padding: 0 1mm; }
         .pendente { color: #b91c1c; font-weight: bold; }
+        .anexo { display: block; font-size: .88em; font-weight: bold; color: #0b3b6f; margin-top: .2mm; }
+        .d2 .anexo, .d3 .anexo, .d4 .anexo { display: inline; margin: 0 0 0 1mm; }
         .ok { color: #047857; font-weight: bold; }
 
         .fecho { margin-top: 3mm; page-break-inside: avoid; }
@@ -178,10 +180,17 @@
                                 <td>
                                     {{ $item->exigido->descricao }}
                                     @unless ($item->exigido->obrigatorio) <span class="tag">se aplicável</span> @endunless
+                                    @php $anexo = \App\Documentos\FormulariosNormam::titulo($item->exigido->anexo); @endphp
+                                    @if ($anexo && str_starts_with($anexo, 'Anexo'))
+                                        <span class="anexo">{{ $item->exigido->anexo_substitui ? 'ou ' : '' }}{{ $anexo }}</span>
+                                    @endif
                                 </td>
+                                {{-- Pendente fica em branco: depois de providenciado, o item é marcado à mão. --}}
                                 <td class="situacao">
-                                    <span @class(['pendente' => $s->pendente()])>{{ $s->rotulo() }}</span>
-                                    @if ($item->observacao)<br>{{ $item->observacao }}@endif
+                                    @unless ($s->pendente())
+                                        {{ $s->rotulo() }}
+                                        @if ($item->observacao)<br>{{ $item->observacao }}@endif
+                                    @endunless
                                 </td>
                             </tr>
                         @empty
