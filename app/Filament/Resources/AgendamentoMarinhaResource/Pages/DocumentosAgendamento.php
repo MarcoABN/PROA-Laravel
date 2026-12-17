@@ -80,11 +80,12 @@ class DocumentosAgendamento extends Page
 
     public function getBreadcrumbs(): array
     {
-        $a = AgendamentoMarinha::find($this->agendamentoId);
+        $a = AgendamentoMarinha::with(['prestador', 'capitania'])->find($this->agendamentoId);
 
         return [
             AgendamentoMarinhaResource::getUrl() => 'Agendamentos Marinha',
             AgendamentoMarinhaResource::getUrl('mes', ['competencia' => $a->competencia->format('Y-m')]) => $a->competencia->format('m/Y'),
+            AgendamentoMarinhaResource::urlCadastro($a->capitania_id, $a->competencia, $a->prestador_id) => collect([$a->prestador?->nome, $a->capitania?->sigla])->filter()->implode(' · '),
             'Documentos',
         ];
     }
@@ -116,10 +117,10 @@ class DocumentosAgendamento extends Page
                 ->color('primary'),
 
             Actions\Action::make('voltar')
-                ->label('Voltar ao mês')
+                ->label('Voltar aos agendamentos')
                 ->icon('heroicon-o-arrow-left')
                 ->color('gray')
-                ->url(AgendamentoMarinhaResource::getUrl('mes', ['competencia' => $a->competencia->format('Y-m')])),
+                ->url(AgendamentoMarinhaResource::urlCadastro($a->capitania_id, $a->competencia, $a->prestador_id)),
         ];
     }
 
