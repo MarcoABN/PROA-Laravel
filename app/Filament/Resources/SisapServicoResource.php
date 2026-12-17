@@ -4,6 +4,11 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\SisapServicoResource\Pages;
 use App\Models\SisapServico;
+use App\Documentos\FormulariosNormam;
+use App\Documentos\OrigemDocumento;
+use App\Documentos\TipoDocumento;
+use Filament\Forms\Get;
+use Illuminate\Support\Str;
 use App\Support\AcessoAgendamento;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -59,7 +64,83 @@ class SisapServicoResource extends Resource
                             ->columnSpanFull()
                             ->helperText('Copie o texto exato da opção exibida no SISAP depois de informar a GRU. A extensão escolhe o serviço por este texto.'),
                     ])->columns(2),
+
+                Forms\Components\Section::make('Documentação exigida')
+                    ->description('Rodapé do comprovante de agendamento ("Documentação necessária"), na mesma ordem. Diz onde o sistema procura cada documento para a conferência e a impressão do agendamento.')
+                    ->collapsible()
+                    ->schema([
+                        Forms\Components\Repeater::make('documentosExigidos')
+                            ->hiddenLabel()
+                            ->relationship('documentosExigidos')
+                            ->orderColumn('ordem')
+                            ->reorderableWithButtons()
+                            ->collapsible()
+                            ->collapsed()
+                            ->cloneable()
+                            ->itemLabel(fn(array $state) => Str::limit((string) ($state['descricao'] ?? 'Novo documento'), 110)
+                                . (($state['obrigatorio'] ?? true) ? '' : ' (se aplicável)'))
+                            ->addActionLabel('Adicionar documento')
+                            ->defaultItems(0)
+                            ->columns(2)
+                            ->schema([
+                                Forms\Components\Textarea::make('descricao')
+                                    ->label('Documento')
+                                    ->required()
+                                    ->rows(2)
+                                    ->columnSpanFull(),
+
+                                Forms\Components\Select::make('origem')
+                                    ->label('Onde o sistema procura')
+                                    ->options(OrigemDocumento::opcoes())
+                                    ->required()
+                                    ->native(false)
+                                    ->live(),
+
+                                Forms\Components\Toggle::make('obrigatorio')
+                                    ->label('Obrigatório')
+                                    ->helperText('Desligado: "se aplicável" / "conforme o caso".')
+                                    ->default(true)
+                                    ->inline(false),
+
+                                Forms\Components\Select::make('tipo_documento')
+                                    ->label('Tipo de documento')
+                                    ->options(fn(Get $get) => static::tiposDaOrigem($get('origem')))
+                                    ->native(false)
+                                    ->required(fn(Get $get) => static::tiposDaOrigem($get('origem')) !== [])
+                                    ->visible(fn(Get $get) => static::tiposDaOrigem($get('origem')) !== []),
+
+                                Forms\Components\Select::make('tipo_documento_pj')
+                                    ->label('Tipo quando o interessado é CNPJ')
+                                    ->options(fn(Get $get) => static::tiposDaOrigem($get('origem')))
+                                    ->native(false)
+                                    ->placeholder('O mesmo')
+                                    ->visible(fn(Get $get) => $get('origem') === OrigemDocumento::Cliente->value),
+
+                                Forms\Components\Select::make('anexo')
+                                    ->label('Formulário gerado pelo sistema')
+                                    ->options(fn() => FormulariosNormam::opcoes())
+                                    ->native(false)
+                                    ->searchable()
+                                    ->live()
+                                    ->required(fn(Get $get) => $get('origem') === OrigemDocumento::Gerado->value)
+                                    ->visible(fn(Get $get) => filled($get('origem')) && $get('origem') !== OrigemDocumento::Entrega->value),
+
+                                Forms\Components\Toggle::make('anexo_substitui')
+                                    ->label('O formulário substitui o documento que faltar')
+                                    ->helperText('Ex.: declaração de residência no lugar do comprovante. Desligado: é só o formulário para assinar.')
+                                    ->inline(false)
+                                    ->visible(fn(Get $get) => filled($get('anexo')) && !in_array($get('origem'), [OrigemDocumento::Gerado->value, OrigemDocumento::Entrega->value], true)),
+                            ]),
+                    ]),
             ]);
+    }
+
+    /** Tipos de documento anexáveis no cadastro da origem (vazio para gerado/entregue). */
+    private static function tiposDaOrigem(?string $origem): array
+    {
+        $dono = OrigemDocumento::tryFrom((string) $origem)?->classeDono();
+
+        return $dono ? TipoDocumento::opcoesPara($dono) : [];
     }
 
     public static function table(Table $table): Table
@@ -77,6 +158,13 @@ class SisapServicoResource extends Resource
                     ->label('Opção no SISAP')
                     ->wrap()
                     ->searchable(),
+
+                Tables\Columns\TextColumn::make('documentos_exigidos_count')
+                    ->label('Documentos')
+                    ->counts('documentosExigidos')
+                    ->alignCenter()
+                    ->color(fn($state) => $state ? null : 'gray')
+                    ->tooltip(fn($state) => $state ? null : 'Documentação ainda não cadastrada'),
 
                 Tables\Columns\TextColumn::make('solicitacoes_count')
                     ->label('Solicitações')

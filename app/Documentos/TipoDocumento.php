@@ -43,6 +43,7 @@ enum TipoDocumento: string
     case ComprovantePagamentoGru = 'comprovante_pagamento_gru';
     case AutorizacaoTransferenciaAssinada = 'autorizacao_transferencia_assinada';
     case FormularioPreenchido = 'formulario_preenchido';
+    case ComprovacaoAlteracao = 'comprovacao_alteracao';
 
     case Outro = 'outro';
 
@@ -71,6 +72,7 @@ enum TipoDocumento: string
             self::ComprovantePagamentoGru => 'Comprovante de pagamento da GRU',
             self::AutorizacaoTransferenciaAssinada => 'Autorização de transferência com firmas reconhecidas',
             self::FormularioPreenchido => 'Formulário preenchido (anexo da NORMAM)',
+            self::ComprovacaoAlteracao => 'Documentos que comprovam a alteração',
             self::Outro => 'Outro',
         };
     }
@@ -86,7 +88,7 @@ enum TipoDocumento: string
             self::IdentidadeProcurador => [Prestador::class],
             self::ComprovanteAgendamento => [AgendamentoMarinha::class],
             self::Gru, self::ComprovantePagamentoGru, self::AutorizacaoTransferenciaAssinada,
-            self::FormularioPreenchido => [SolicitacaoAgendamento::class],
+            self::FormularioPreenchido, self::ComprovacaoAlteracao => [SolicitacaoAgendamento::class],
             self::Outro => [Cliente::class, Embarcacao::class, Prestador::class, AgendamentoMarinha::class, SolicitacaoAgendamento::class],
         };
     }

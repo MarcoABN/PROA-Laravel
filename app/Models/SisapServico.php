@@ -37,6 +37,12 @@ class SisapServico extends Model
         return $this->hasMany(SolicitacaoAgendamento::class, 'sisap_servico_id');
     }
 
+    /** Documentação exigida, na ordem do rodapé do comprovante de agendamento. */
+    public function documentosExigidos(): HasMany
+    {
+        return $this->hasMany(SisapServicoDocumento::class, 'sisap_servico_id')->orderBy('ordem')->orderBy('id');
+    }
+
     public function scopeAtivos($query)
     {
         return $query->where('ativo', true);
