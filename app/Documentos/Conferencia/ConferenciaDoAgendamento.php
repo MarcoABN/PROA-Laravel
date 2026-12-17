@@ -105,7 +105,7 @@ class ConferenciaDoAgendamento
 
         // Fotos vão em mídia ao órgão: guardar no sistema é opcional, a falta não é pendência.
         if ($tipo && !$tipo->imprimivel()) {
-            return $item(Situacao::Entrega, null, 'Entregar em mídia');
+            return $item(Situacao::Entrega);
         }
 
         return $item($semDocumento, null, match (true) {

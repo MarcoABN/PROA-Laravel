@@ -52,6 +52,10 @@ Route::middleware(['auth:web'])->prefix('admin')->group(function () {
     Route::get('/documentos/{documento}/arquivo', [\App\Http\Controllers\DocumentoController::class, 'arquivo'])
         ->name('documentos.arquivo');
 
+    // Impressão da documentação de um agendamento da Marinha (checklist + documentos num PDF só)
+    Route::get('/agendamentos-marinha/{agendamento}/impressao', \App\Http\Controllers\ImpressaoAgendamentoController::class)
+        ->name('agendamentos.impressao');
+
     // Posição do menu do painel (lateral ou superior)
     Route::get('/preferencias/menu/{posicao}', [PreferenciaController::class, 'navegacao'])
         ->name('preferencias.menu');

@@ -35,4 +35,10 @@ return [
         ],
     ],
 
+    // PDFtk (junta os PDFs da impressão do agendamento). No Docker está no PATH; no Windows, informe
+    // o caminho do pdftk.exe em PDFTK_BINARY.
+    'pdftk' => [
+        'binary' => env('PDFTK_BINARY', 'pdftk'),
+    ],
+
 ];

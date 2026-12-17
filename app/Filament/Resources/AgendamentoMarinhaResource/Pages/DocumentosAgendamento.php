@@ -92,7 +92,28 @@ class DocumentosAgendamento extends Page
     {
         $a = AgendamentoMarinha::find($this->agendamentoId);
 
+        $impressao = fn(array $query) => route('agendamentos.impressao', ['agendamento' => $a->id] + $query);
+
         return [
+            Actions\ActionGroup::make([
+                Actions\Action::make('imprimirComChecklist')
+                    ->label('Checklist + documentos')
+                    ->icon('heroicon-o-clipboard-document-check')
+                    ->url($impressao([]), shouldOpenInNewTab: true),
+                Actions\Action::make('imprimirSemChecklist')
+                    ->label('Só os documentos')
+                    ->icon('heroicon-o-document-duplicate')
+                    ->url($impressao(['checklist' => 0]), shouldOpenInNewTab: true),
+                Actions\Action::make('imprimirChecklist')
+                    ->label('Só o checklist')
+                    ->icon('heroicon-o-list-bullet')
+                    ->url($impressao(['somente' => 'checklist']), shouldOpenInNewTab: true),
+            ])
+                ->label('Imprimir')
+                ->icon('heroicon-o-printer')
+                ->button()
+                ->color('primary'),
+
             Actions\Action::make('voltar')
                 ->label('Voltar ao mês')
                 ->icon('heroicon-o-arrow-left')
