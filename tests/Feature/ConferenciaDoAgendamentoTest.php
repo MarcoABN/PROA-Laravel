@@ -149,6 +149,31 @@ class ConferenciaDoAgendamentoTest extends TestCase
         $this->assertSame(Situacao::Ok, $this->item($conferido, Bsade::class)->situacao);
     }
 
+    public function test_procuracao_e_procurador_sao_obrigatorios(): void
+    {
+        $this->servico($this->cliente()->cpfcnpj, self::TRANSF_EMB);
+
+        $conferido = $this->conferido();
+        $this->assertSame(Situacao::Faltando, $this->item($conferido, TipoDocumento::IdentidadeProcurador)->situacao);
+        $this->assertSame(Situacao::Faltando, $this->item($conferido, \App\Anexos\Procuracao::class)->situacao);
+    }
+
+    public function test_pessoa_juridica_pede_contrato_social_e_avisa_documento_de_outro_tipo(): void
+    {
+        $empresa = $this->cliente('11222333000181');
+        $this->servico($empresa->cpfcnpj, self::INSC_EMB);
+        $this->anexar($empresa, TipoDocumento::CpfCnpj);
+
+        $item = $this->item($this->conferido(), TipoDocumento::Identidade);
+        $this->assertSame(Situacao::Faltando, $item->situacao);
+        $this->assertSame(TipoDocumento::AtoConstitutivo, $item->tipoParaAnexar);
+        $this->assertStringContainsString('Pessoa jurídica: anexe contrato social', $item->observacao);
+        $this->assertStringContainsString('CPF / cartão CNPJ', $item->observacao);
+
+        $this->anexar($empresa, TipoDocumento::AtoConstitutivo);
+        $this->assertSame(Situacao::Ok, $this->item($this->conferido(), TipoDocumento::Identidade)->situacao);
+    }
+
     public function test_cliente_sem_cadastro_e_pessoa_juridica(): void
     {
         $this->servico('11222333000181', self::INSC_EMB);

@@ -177,10 +177,28 @@ class ConferenciaDoAgendamento
             !$dono && $exigido->origem === OrigemDocumento::Cliente => 'Cliente sem cadastro no PROA',
             !$dono && $exigido->origem === OrigemDocumento::Embarcacao => $servico->cliente ? 'Embarcação não vinculada' : 'Cliente sem cadastro no PROA',
             !$dono && $exigido->origem === OrigemDocumento::Procurador => 'Procurador não encontrado',
+            $tipo !== null && $tipo !== $exigido->tipo_documento => static::observacaoPessoaJuridica($tipo, $dono),
             $gerado !== null => 'Formulário gerado: anexe a via assinada',
             $exigido->anexo_substitui && $formulario => 'Ou gere: ' . FormulariosNormam::titulo($formulario),
             default => null,
         });
+    }
+
+    /**
+     * Pessoa jurídica pede outro documento (ex.: contrato social no lugar da identidade). Avisa quando o
+     * cadastro tem documentos de outro tipo, que não valem para o item.
+     */
+    private static function observacaoPessoaJuridica(TipoDocumento $tipo, ?Model $dono): string
+    {
+        $outros = $dono?->documentos
+            ->map(fn(Documento $d) => $d->tipo)
+            ->reject(fn(TipoDocumento $t) => $t === $tipo)
+            ->filter(fn(TipoDocumento $t) => in_array($t, [TipoDocumento::Identidade, TipoDocumento::CpfCnpj], true))
+            ->unique(fn(TipoDocumento $t) => $t->value)
+            ->map(fn(TipoDocumento $t) => $t->rotulo());
+
+        return 'Pessoa jurídica: anexe ' . mb_strtolower($tipo->rotulo())
+            . ($outros?->isNotEmpty() ? ' (no cadastro há ' . $outros->implode(' e ') . ', que não vale para este item)' : '');
     }
 
     /** Onde o documento é anexado (null: cadastro ausente). */
