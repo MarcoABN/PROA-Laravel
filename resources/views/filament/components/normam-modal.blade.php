@@ -233,7 +233,7 @@
                                     </svg>
                                 </span>
                                 <span>
-                                    <strong>Documentação do agendamento.</strong> Pelo botão <strong>Documentos do 1º / 2º</strong>, o PROA confere, cliente a cliente, o que o rodapé do comprovante exige: o que já está nos cadastros, o que está vencido e o que falta. Os formulários da NORMAM (requerimento, BSADE, declaração de residência…) são gerados ali mesmo.
+                                    <strong>Documentação do agendamento.</strong> Pelo botão <strong>Documentos</strong> de cada agendamento, o PROA confere, cliente a cliente, o que o rodapé do comprovante exige: o que já está nos cadastros, o que está vencido e o que falta. Os formulários da NORMAM (requerimento, BSADE, declaração de residência…) são gerados ali mesmo.
                                 </span>
                             </li>
                             <li class="proa-aviso__item">
