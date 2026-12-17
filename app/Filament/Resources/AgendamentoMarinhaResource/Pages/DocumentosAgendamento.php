@@ -1,0 +1,277 @@
+<?php
+
+namespace App\Filament\Resources\AgendamentoMarinhaResource\Pages;
+
+use App\Documentos\Conferencia\ConferenciaDoAgendamento;
+use App\Documentos\FormulariosNormam;
+use App\Documentos\GeradorDeFormulario;
+use App\Documentos\TipoDocumento;
+use App\Filament\Documentos\FormularioDocumento;
+use App\Filament\Resources\AgendamentoMarinhaResource;
+use App\Filament\Resources\ClienteResource;
+use App\Filament\Resources\EmbarcacaoResource;
+use App\Filament\Resources\PrestadorResource;
+use App\Models\AgendamentoMarinha;
+use App\Models\Embarcacao;
+use App\Models\SolicitacaoAgendamento;
+use App\Support\AcessoAgendamento;
+use Filament\Actions;
+use Filament\Forms;
+use Filament\Notifications\Actions\Action as NotificationAction;
+use Filament\Notifications\Notification;
+use Filament\Resources\Pages\Page;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
+use Throwable;
+
+/**
+ * Conferência da documentação de um agendamento: para cada interessado/serviço, o que o sistema já tem
+ * (cadastros, anexos do serviço, formulários gerados), o que está vencido e o que falta.
+ */
+class DocumentosAgendamento extends Page
+{
+    protected static string $resource = AgendamentoMarinhaResource::class;
+
+    protected static string $view = 'filament.resources.agendamento-marinha.documentos';
+
+    public int $agendamentoId = 0;
+
+    public static function canAccess(array $parameters = []): bool
+    {
+        return AcessoAgendamento::permitido();
+    }
+
+    public function mount(int|string $agendamento): void
+    {
+        abort_unless(static::canAccess(), 403);
+
+        $this->agendamentoId = AgendamentoMarinha::findOrFail($agendamento)->id;
+    }
+
+    public function getAgendamentoProperty(): AgendamentoMarinha
+    {
+        return ConferenciaDoAgendamento::carregar(AgendamentoMarinha::findOrFail($this->agendamentoId));
+    }
+
+    /** @return Collection<int, \App\Documentos\Conferencia\ServicoConferido> */
+    public function getServicosProperty(): Collection
+    {
+        return ConferenciaDoAgendamento::servicos($this->agendamento);
+    }
+
+    public function getTitle(): string
+    {
+        $a = AgendamentoMarinha::with('prestador')->find($this->agendamentoId);
+
+        return "Documentos do {$a->ordem}º agendamento" . ($a->numero ? " · nº {$a->numero}" : '');
+    }
+
+    public function getSubheading(): ?string
+    {
+        $a = AgendamentoMarinha::with(['prestador', 'capitania'])->find($this->agendamentoId);
+
+        return collect([
+            $a->capitania?->sigla,
+            $a->prestador?->nome,
+            $a->data_hora ? 'Atendimento em ' . $a->data_hora->format('d/m/Y \à\s H:i') : 'Ainda não marcado no SISAP: validade conferida para hoje',
+        ])->filter()->implode(' · ');
+    }
+
+    public function getBreadcrumbs(): array
+    {
+        $a = AgendamentoMarinha::find($this->agendamentoId);
+
+        return [
+            AgendamentoMarinhaResource::getUrl() => 'Agendamentos Marinha',
+            AgendamentoMarinhaResource::getUrl('mes', ['competencia' => $a->competencia->format('Y-m')]) => $a->competencia->format('m/Y'),
+            'Documentos',
+        ];
+    }
+
+    protected function getHeaderActions(): array
+    {
+        $a = AgendamentoMarinha::find($this->agendamentoId);
+
+        return [
+            Actions\Action::make('voltar')
+                ->label('Voltar ao mês')
+                ->icon('heroicon-o-arrow-left')
+                ->color('gray')
+                ->url(AgendamentoMarinhaResource::getUrl('mes', ['competencia' => $a->competencia->format('Y-m')])),
+        ];
+    }
+
+    // ---- Ações (abertas pelos botões da conferência, com argumentos) ----
+
+    /** Anexa um documento no cadastro certo (cliente, embarcação, procurador, serviço ou agendamento). */
+    public function anexarAction(): Actions\Action
+    {
+        return Actions\Action::make('anexar')
+            ->label('Anexar')
+            ->icon('heroicon-m-paper-clip')
+            ->link()
+            ->size('sm')
+            ->modalHeading(fn(array $arguments) => 'Anexar: ' . (TipoDocumento::tryFrom($arguments['tipo'] ?? '')?->rotulo() ?? 'documento'))
+            ->modalDescription(fn(array $arguments) => ($dono = $this->dono($arguments)) ? 'Fica no ' . $this->rotuloDono($dono) . '.' : null)
+            ->form(fn(array $arguments) => ($dono = $this->dono($arguments))
+                ? FormularioDocumento::campos($dono, TipoDocumento::tryFrom($arguments['tipo'] ?? ''))
+                : [])
+            ->modalSubmitActionLabel('Anexar')
+            ->action(function (array $data, array $arguments) {
+                $dono = $this->dono($arguments);
+                $tipo = TipoDocumento::tryFrom($arguments['tipo'] ?? '');
+
+                if (!$dono || !$tipo) {
+                    Notification::make()->title('Não foi possível anexar: atualize a página.')->danger()->send();
+
+                    return;
+                }
+
+                $dono->documentos()->create(['tipo' => $tipo] + collect($data)->except('tipo')->all());
+
+                Notification::make()->title('Documento anexado.')->success()->send();
+            });
+    }
+
+    /** Gera o formulário da NORMAM e guarda o PDF no serviço. */
+    public function gerarAction(): Actions\Action
+    {
+        return Actions\Action::make('gerar')
+            ->label(fn(array $arguments) => ($arguments['novamente'] ?? false) ? 'Gerar de novo' : 'Gerar')
+            ->icon('heroicon-m-document-plus')
+            ->link()
+            ->size('sm')
+            ->color('info')
+            ->modalHeading(fn(array $arguments) => FormulariosNormam::titulo($arguments['formulario'] ?? null) ?? 'Formulário')
+            ->modalDescription('O PDF preenchido fica guardado no serviço e entra na impressão do agendamento.')
+            ->form(fn(array $arguments) => FormulariosNormam::existe($arguments['formulario'] ?? null)
+                ? (new $arguments['formulario']())->getFormSchema()
+                : [])
+            ->modalSubmitActionLabel('Gerar e guardar')
+            ->action(function (array $data, array $arguments) {
+                $servico = $this->servico($arguments['servico'] ?? null);
+                $formulario = $arguments['formulario'] ?? null;
+
+                if (!$servico || !FormulariosNormam::existe($formulario)) {
+                    Notification::make()->title('Não foi possível gerar: atualize a página.')->danger()->send();
+
+                    return;
+                }
+
+                try {
+                    $documento = GeradorDeFormulario::gerarNoServico($servico, $formulario, $data);
+                } catch (Throwable $e) {
+                    report($e);
+                    Notification::make()->title('Formulário não gerado')->body($e->getMessage())->danger()->persistent()->send();
+
+                    return;
+                }
+
+                Notification::make()
+                    ->title($documento->rotulo() . ' gerado.')
+                    ->success()
+                    ->actions([NotificationAction::make('abrir')->label('Abrir')->url($documento->url(), shouldOpenInNewTab: true)])
+                    ->send();
+            });
+    }
+
+    public function vincularEmbarcacaoAction(): Actions\Action
+    {
+        return Actions\Action::make('vincularEmbarcacao')
+            ->label(fn(array $arguments) => ($arguments['trocar'] ?? false) ? 'Trocar' : 'Vincular embarcação')
+            ->icon('heroicon-m-link')
+            ->link()
+            ->size('sm')
+            ->modalHeading('Embarcação do serviço')
+            ->modalDescription('Os documentos e formulários da embarcação passam a valer para este serviço.')
+            ->fillForm(fn(array $arguments) => ['embarcacao_id' => $this->servico($arguments['servico'] ?? null)?->embarcacao_id])
+            ->form(fn(array $arguments) => [
+                Forms\Components\Select::make('embarcacao_id')
+                    ->label('Embarcação')
+                    ->options(fn() => Embarcacao::where('cliente_id', $this->servico($arguments['servico'] ?? null)?->cliente_id ?? 0)
+                        ->get()
+                        ->mapWithKeys(fn(Embarcacao $e) => [$e->id => collect([$e->nome_embarcacao ?: 'Sem nome', $e->num_inscricao, $e->tipo_embarcacao])->filter()->implode(' · ')]))
+                    ->native(false)
+                    ->required(),
+            ])
+            ->action(function (array $data, array $arguments) {
+                $servico = $this->servico($arguments['servico'] ?? null);
+                $embarcacao = Embarcacao::where('cliente_id', $servico?->cliente_id ?? 0)->find($data['embarcacao_id'] ?? null);
+
+                if (!$servico || !$embarcacao) {
+                    Notification::make()->title('Embarcação não encontrada para este cliente.')->danger()->send();
+
+                    return;
+                }
+
+                // Direto no banco: o serviço pode estar num agendamento já marcado (que não se edita pelo cadastro do mês).
+                $servico->forceFill(['embarcacao_id' => $embarcacao->id])->saveQuietly();
+
+                Notification::make()->title('Embarcação vinculada.')->success()->send();
+            });
+    }
+
+    // ---- Apoio ----
+
+    /** O serviço, se for deste agendamento. */
+    private function servico(mixed $id): ?SolicitacaoAgendamento
+    {
+        return SolicitacaoAgendamento::where('agendamento_marinha_id', $this->agendamentoId)->find($id);
+    }
+
+    /**
+     * O cadastro onde anexar, só entre os ligados a este agendamento (cliente/embarcação de um serviço dele,
+     * o procurador, o próprio serviço ou o agendamento).
+     */
+    private function dono(array $arguments): ?Model
+    {
+        $id = (int) ($arguments['id'] ?? 0);
+        $servicos = SolicitacaoAgendamento::where('agendamento_marinha_id', $this->agendamentoId)->get();
+        $agendamento = AgendamentoMarinha::find($this->agendamentoId);
+
+        return match ($arguments['dono'] ?? null) {
+            'cliente' => $servicos->firstWhere('cliente_id', $id)?->cliente,
+            'embarcacao' => $servicos->firstWhere('embarcacao_id', $id)?->embarcacao,
+            'procurador' => $agendamento->prestador_id === $id ? $agendamento->prestador : null,
+            'servico' => $servicos->find($id),
+            'agendamento' => $agendamento->id === $id ? $agendamento : null,
+            default => null,
+        };
+    }
+
+    private function rotuloDono(Model $dono): string
+    {
+        return match (true) {
+            $dono instanceof \App\Models\Cliente => "cadastro do cliente {$dono->nome}",
+            $dono instanceof Embarcacao => 'cadastro da embarcação ' . ($dono->nome_embarcacao ?: '#' . $dono->id),
+            $dono instanceof \App\Models\Prestador => "cadastro do procurador {$dono->nome}",
+            $dono instanceof SolicitacaoAgendamento => 'serviço deste agendamento',
+            default => 'agendamento',
+        };
+    }
+
+    /** Argumentos do botão Anexar para o dono de um item. */
+    public static function argumentosDono(?Model $dono): ?array
+    {
+        $chave = match (true) {
+            $dono instanceof \App\Models\Cliente => 'cliente',
+            $dono instanceof Embarcacao => 'embarcacao',
+            $dono instanceof \App\Models\Prestador => 'procurador',
+            $dono instanceof SolicitacaoAgendamento => 'servico',
+            $dono instanceof AgendamentoMarinha => 'agendamento',
+            default => null,
+        };
+
+        return $chave ? ['dono' => $chave, 'id' => $dono->getKey()] : null;
+    }
+
+    public static function urlCadastro(?Model $dono): ?string
+    {
+        return match (true) {
+            $dono instanceof \App\Models\Cliente => ClienteResource::getUrl('edit', ['record' => $dono]),
+            $dono instanceof Embarcacao => EmbarcacaoResource::getUrl('edit', ['record' => $dono]),
+            $dono instanceof \App\Models\Prestador => PrestadorResource::getUrl('edit', ['record' => $dono]),
+            default => null,
+        };
+    }
+}

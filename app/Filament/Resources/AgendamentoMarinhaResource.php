@@ -503,6 +503,7 @@ class AgendamentoMarinhaResource extends Resource
             'index' => Pages\ListMesesAgendamento::route('/'),
             // Antes de "mes": senão "/cadastro" seria lido como um mês.
             'cadastro' => Pages\CadastroAgendamentos::route('/cadastro/{competencia}/{capitania}/{procurador}'),
+            'documentos' => Pages\DocumentosAgendamento::route('/documentos/{agendamento}'),
             'clientes' => Pages\ClientesDoMesAgendamento::route('/{competencia}/clientes'),
             'mes' => Pages\VerMesAgendamento::route('/{competencia}'),
         ];

@@ -44,6 +44,17 @@ class SolicitacaoAgendamento extends Model
                 $solicitacao->cliente_id = $cliente?->id;
                 $solicitacao->cliente_nome = $solicitacao->cliente_nome ?: $cliente?->nome;
             }
+
+            // A embarcação é do cliente: trocou o cliente, a de outro proprietário sai. Cliente com uma
+            // embarcação só já vem com ela.
+            if ($solicitacao->embarcacao_id && Embarcacao::whereKey($solicitacao->embarcacao_id)->value('cliente_id') !== $solicitacao->cliente_id) {
+                $solicitacao->embarcacao_id = null;
+            }
+
+            if (!$solicitacao->embarcacao_id && $solicitacao->cliente_id) {
+                $embarcacoes = Embarcacao::where('cliente_id', $solicitacao->cliente_id)->limit(2)->pluck('id');
+                $solicitacao->embarcacao_id = $embarcacoes->count() === 1 ? $embarcacoes->first() : null;
+            }
         });
 
         // Capitania + mês é a chave do cadastro: uma vez gravada, não muda.
@@ -81,6 +92,11 @@ class SolicitacaoAgendamento extends Model
     public function cliente(): BelongsTo
     {
         return $this->belongsTo(Cliente::class);
+    }
+
+    public function embarcacao(): BelongsTo
+    {
+        return $this->belongsTo(Embarcacao::class);
     }
 
     public function user(): BelongsTo

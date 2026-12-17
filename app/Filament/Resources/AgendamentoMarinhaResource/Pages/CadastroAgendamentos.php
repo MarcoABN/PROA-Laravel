@@ -120,7 +120,27 @@ class CadastroAgendamentos extends Page implements HasForms
                 ->icon('heroicon-o-arrow-left')
                 ->color('gray')
                 ->url(AgendamentoMarinhaResource::getUrl('mes', ['competencia' => Carbon::parse($this->competencia)->format('Y-m')])),
+
+            ...$this->botoesDocumentos(),
         ];
+    }
+
+    /** Um botão por agendamento do procurador: conferência e impressão da documentação. */
+    private function botoesDocumentos(): array
+    {
+        return AgendamentoMarinha::query()
+            ->where('prestador_id', $this->prestadorId)
+            ->where('capitania_id', $this->capitaniaId)
+            ->whereDate('competencia', Carbon::parse($this->competencia)->toDateString())
+            ->where('status', '!=', AgendamentoMarinha::STATUS_CANCELADO)
+            ->orderBy('ordem')
+            ->get()
+            ->map(fn(AgendamentoMarinha $a) => Actions\Action::make("documentos{$a->id}")
+                ->label("Documentos do {$a->ordem}º")
+                ->icon('heroicon-o-document-check')
+                ->color('info')
+                ->url(AgendamentoMarinhaResource::getUrl('documentos', ['agendamento' => $a->id])))
+            ->all();
     }
 
     public function form(Form $form): Form

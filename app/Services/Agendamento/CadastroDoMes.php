@@ -199,7 +199,8 @@ class CadastroDoMes
                     . 'e não pode ser excluído.');
             }
 
-            $clientes = $agendamento->solicitacoes()->delete();
+            // Um a um (não em massa): os documentos anexados a cada serviço saem junto.
+            $clientes = $agendamento->solicitacoes()->get()->each->delete()->count();
             $agendamento->delete();
 
             AgendamentoMarinha::query()
@@ -305,7 +306,8 @@ class CadastroDoMes
             SolicitacaoAgendamento::query()
                 ->whereIn('agendamento_marinha_id', $editaveis->pluck('id'))
                 ->whereNotIn('id', $clientesNoFormulario)
-                ->delete();
+                ->get()
+                ->each->delete(); // um a um: os documentos anexados ao serviço saem junto
 
             // 3) Cada procurador: os agendamentos com os clientes do formulário.
             foreach ($procuradores as $bloco) {
@@ -361,7 +363,8 @@ class CadastroDoMes
             static::consultaAtivos($capitania->id, $competencia)
                 ->where('status', '!=', AgendamentoMarinha::STATUS_AGENDADO)
                 ->whereDoesntHave('solicitacoes')
-                ->delete();
+                ->get()
+                ->each->delete();
         });
     }
 

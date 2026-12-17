@@ -3,15 +3,13 @@
 namespace App\Filament\RelationManagers;
 
 use App\Documentos\TipoDocumento;
+use App\Filament\Documentos\FormularioDocumento;
 use App\Models\Documento;
-use Filament\Forms;
 use Filament\Forms\Form;
-use Filament\Forms\Get;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Str;
 
 /**
  * Aba "Documentos" dos cadastros. Os tipos oferecidos dependem do cadastro (cliente, embarcação...).
@@ -42,55 +40,7 @@ class DocumentosRelationManager extends RelationManager
 
     public function form(Form $form): Form
     {
-        $dono = $this->getOwnerRecord();
-        $pasta = 'documentos/' . Str::kebab(class_basename($dono)) . '/' . $dono->getKey();
-
-        return $form->schema([
-            Forms\Components\Select::make('tipo')
-                ->label('Tipo')
-                ->options(TipoDocumento::opcoesPara($dono::class))
-                ->required()
-                ->native(false)
-                ->live(),
-
-            Forms\Components\TextInput::make('descricao')
-                ->label('Descrição')
-                ->placeholder(fn(Get $get) => match ($get('tipo')) {
-                    TipoDocumento::FotoEmbarcacao->value => 'Popa, través...',
-                    TipoDocumento::Identidade->value => 'CNH, RG...',
-                    default => 'Opcional',
-                })
-                ->maxLength(255),
-
-            Forms\Components\DatePicker::make('emitido_em')
-                ->label('Data de emissão')
-                ->required(fn(Get $get) => TipoDocumento::tryFrom((string) $get('tipo'))?->exigeDataDeEmissao() ?? false)
-                ->helperText(fn(Get $get) => TipoDocumento::tryFrom((string) $get('tipo'))?->prazoEmDias()
-                    ? 'Vale por ' . TipoDocumento::tryFrom((string) $get('tipo'))->prazoEmDias() . ' dias a partir da emissão.'
-                    : null)
-                ->maxDate(now()),
-
-            Forms\Components\DatePicker::make('valido_ate')
-                ->label('Válido até')
-                ->visible(fn(Get $get) => TipoDocumento::tryFrom((string) $get('tipo'))?->temValidade() ?? false),
-
-            Forms\Components\FileUpload::make('arquivo')
-                ->label('Arquivo')
-                ->disk(Documento::DISCO)
-                ->directory($pasta)
-                ->visibility('private')
-                ->storeFileNamesIn('nome_original')
-                ->acceptedFileTypes(['application/pdf', 'image/jpeg', 'image/png', 'image/webp'])
-                ->maxSize(15360)
-                ->helperText('PDF, JPG, PNG ou WEBP até 15 MB.')
-                ->required()
-                ->columnSpanFull(),
-
-            Forms\Components\Textarea::make('observacoes')
-                ->label('Observações')
-                ->rows(2)
-                ->columnSpanFull(),
-        ])->columns(2);
+        return $form->schema(FormularioDocumento::campos($this->getOwnerRecord()))->columns(2);
     }
 
     public function table(Table $table): Table
